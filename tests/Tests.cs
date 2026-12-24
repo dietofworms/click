@@ -1022,5 +1022,14 @@ namespace Click
             odd.Switch(true);
             True(!odd.On && File.ReadAllText(path).Contains("purple"), "and stays as it is");
         }
+
+        private static void Test_the_icon_has_a_drawing_for_each_size()
+        {
+            foreach (int size in new int[] { 16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 60, 64, 72, 96 })
+                using (Stream file = typeof(Ui).Assembly.GetManifestResourceStream("Click.ico"))
+                using (System.Drawing.Icon icon = new System.Drawing.Icon(file, size, size))
+                    Equal(size, icon.Width, "drawing");
+            using (System.Drawing.Icon icon = Ui.AppIcon()) True(icon.Handle != IntPtr.Zero, "the window's icon");
+        }
     }
 }

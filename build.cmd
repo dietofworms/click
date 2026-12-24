@@ -10,7 +10,7 @@ if not exist "%CSC%" (
   pause
   exit /b 1
 )
-"%CSC%" /nologo /noconfig /optimize+ /target:winexe /win32manifest:app.manifest /out:Click.exe ^
+"%CSC%" /nologo /noconfig /optimize+ /target:winexe /win32manifest:app.manifest /win32icon:Click.ico /resource:Click.ico,Click.ico /out:Click.exe ^
   /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll src\*.cs
 if errorlevel 1 (
   echo.

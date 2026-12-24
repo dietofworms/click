@@ -60,7 +60,7 @@ namespace Click
         {
             this.demo = demo;
             Text = demo ? "Click (demo, no real mouse)" : "Click";
-            Icon = Ui.MakeIcon(SystemInformation.IconSize.Width);
+            Icon = Ui.AppIcon();
             Font = Ui.Normal;
             AutoScaleMode = AutoScaleMode.None; // every size already goes through Ui.S
             ClientSize = new Size(Ui.S(860), Ui.S(588));
