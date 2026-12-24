@@ -45,6 +45,8 @@ namespace Click
         private readonly BatteryPage batteryPage;
         private readonly MacrosPage macrosPage;
         private readonly ButtonMapPage mapPage;
+        private readonly AppsPage appsPage;
+        private readonly AppSwitch switcher; // null in the demo
         private readonly BackupsPage backupsPage;
         private readonly Button apply, undoAll, readAgain;
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
@@ -71,11 +73,12 @@ namespace Click
             batteryPage = new BatteryPage(this, history);
             macrosPage = new MacrosPage(this);
             mapPage = new ButtonMapPage(this, demo ? null : ButtonMap.FilePath);
+            appsPage = new AppsPage(this, demo ? null : AppSettings.FilePath);
             backupsPage = new BackupsPage(this);
             backupsPage.BackupWanted += BackUpNow;
             backupsPage.RestoreWanted += Restore;
             backupsPage.ReportWanted += CopyReport;
-            pages = new Page[] { buttonsPage, lightPage, dpiPage, batteryPage, macrosPage, mapPage, backupsPage };
+            pages = new Page[] { buttonsPage, lightPage, dpiPage, batteryPage, macrosPage, appsPage, mapPage, backupsPage };
             tabs = new TabControl();
             tabs.Bounds = Ui.R(9, 10, 842, 498);
             tabs.TabPages.AddRange(pages);
@@ -128,6 +131,7 @@ namespace Click
 
             Cover("Looking for the mouse", "Plug in its receiver or its cable, and switch the mouse on.");
             tray = new Tray(OpenFromTray, Close);
+            if (!demo) appsPage.Start(switcher = new AppSwitch(new WindowsDesktop()));
             Refill();
 
             Application.AddMessageFilter(this);
@@ -180,6 +184,7 @@ namespace Click
             }
             timer.Stop();
             mapPage.SaveNow();
+            if (switcher != null) switcher.Dispose();
             tray.Dispose();
             gate.Wait(3000); // a quiet check may still be under way
             if (session != null) session.Dispose();
@@ -404,6 +409,7 @@ namespace Click
         {
             if (working || ticking || IsDisposed) return;
             ticks++;
+            if (switcher != null) switcher.Look();
             if (!Visible && ticks % HiddenEveryTicks != 0) return;
             ticking = true;
             try { await Look(); }
@@ -643,16 +649,7 @@ namespace Click
         {
             using (Form form = new Form())
             {
-                form.Text = "Click";
-                form.BackColor = SystemColors.Window;
-                form.Font = Ui.Normal;
-                form.AutoScaleMode = AutoScaleMode.None;
-                form.ClientSize = new Size(Ui.S(440), Ui.S(326));
-                form.FormBorderStyle = FormBorderStyle.FixedDialog;
-                form.StartPosition = FormStartPosition.CenterParent;
-                form.MinimizeBox = form.MaximizeBox = form.ShowInTaskbar = false;
-                form.ShowIcon = false;
-
+                Dialogs.Shape(form, "Click", 440, 326);
                 Label heading = Ui.Label(form, title, 14, 12, 412, 26);
                 heading.Font = Ui.Heading;
                 heading.ForeColor = Ui.HeadingColour;
@@ -667,14 +664,9 @@ namespace Click
                 list.TabStop = false;
                 form.Controls.Add(list);
 
-                Panel footer = new Panel();
-                footer.BackColor = SystemColors.Control;
-                footer.Bounds = Ui.R(0, 276, 440, 50);
-                form.Controls.Add(footer);
-                Button go = Ui.Button(footer, yes, 200, 11, 130, 28, null);
-                go.DialogResult = DialogResult.OK;
-                Button no = Ui.Button(footer, "Cancel", 338, 11, 88, 28, null);
-                no.DialogResult = DialogResult.Cancel;
+                Panel footer = Dialogs.Footer(form, 440, 326);
+                Dialogs.Answer(footer, yes, 200, 130, DialogResult.OK);
+                Button no = Dialogs.Answer(footer, "Cancel", 338, 88, DialogResult.Cancel);
                 form.CancelButton = no;
                 form.ActiveControl = no;
                 return form.ShowDialog(owner) == DialogResult.OK;
