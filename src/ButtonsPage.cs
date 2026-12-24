@@ -258,7 +258,7 @@ namespace Click
                     note.Text = "Each press moves to the next polling rate.";
                     break;
                 case ActionKind.LightToggle:
-                    note.Text = "Each press turns the logo light on or off.";
+                    note.Text = "Each press turns the lights on or off.";
                     break;
             }
         }
