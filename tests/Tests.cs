@@ -1,0 +1,499 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+
+namespace Click
+{
+    /// <summary>Runs every test in this file and says what failed. No test framework needed.</summary>
+    public static class Tests
+    {
+        private static int failures;
+        private static string folder;
+
+        public static int Main()
+        {
+            folder = Path.Combine(Path.GetTempPath(), "click-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            int count = 0;
+            foreach (System.Reflection.MethodInfo test in typeof(Tests).GetMethods(
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic))
+            {
+                if (!test.Name.StartsWith("Test_")) continue;
+                count++;
+                try
+                {
+                    test.Invoke(null, null);
+                    Console.WriteLine("ok    " + test.Name.Substring(5).Replace('_', ' '));
+                }
+                catch (System.Reflection.TargetInvocationException wrapped)
+                {
+                    failures++;
+                    Console.WriteLine("FAIL  " + test.Name.Substring(5).Replace('_', ' ') + "\n      " + wrapped.InnerException);
+                }
+            }
+            Directory.Delete(folder, true);
+            Console.WriteLine();
+            Console.WriteLine(count + " tests, " + failures + " failed");
+            return failures == 0 ? 0 : 1;
+        }
+
+        // ---- helpers ----
+
+        private static void Equal<T>(T expected, T actual, string what)
+        {
+            if (!object.Equals(expected, actual)) throw new Exception(what + ": expected " + expected + ", got " + actual);
+        }
+
+        private static void True(bool condition, string what)
+        {
+            if (!condition) throw new Exception(what);
+        }
+
+        private static T Throws<T>(Action action, string what) where T : Exception
+        {
+            try { action(); }
+            catch (T expected) { return expected; }
+            throw new Exception(what + ": expected " + typeof(T).Name);
+        }
+
+        private static string Hex(byte[] data) { return Wire.Hex(data, 0, data.Length); }
+
+        private static MouseSession Session(SimulatedMouse mouse)
+        {
+            MouseSession session = new MouseSession(mouse);
+            session.Link.TimeoutMs = 5;
+            return session;
+        }
+
+        /// <summary>A session that has read the mouse and backed it up, ready to write.</summary>
+        private static MouseSession Ready(SimulatedMouse mouse)
+        {
+            MouseSession session = Session(mouse);
+            session.ReadSettings(null);
+            session.Backup(Path.Combine(folder, Guid.NewGuid().ToString("N") + ".txt"), null);
+            return session;
+        }
+
+        // ---- the format on the wire, against traffic others recorded from real mice ----
+
+        private static void Test_a_whole_request_matches_recorded_traffic()
+        {
+            // Side button 6 types "b", side button 7 types "a", side button 6 types Shift+A.
+            CheckFrame("08 07 00 01 a0 08 02 81 05 00 41 05 00 87 00 00 48", 5, ButtonAction.ForKey(Modifiers.None, 0x05));
+            CheckFrame("08 07 00 02 00 08 02 81 04 00 41 04 00 89 00 00 e7", 8, ButtonAction.ForKey(Modifiers.None, 0x04));
+            CheckFrame("08 07 00 01 a0 0a 04 80 02 00 81 04 00 40 02 00 4e", 5, ButtonAction.ForKey(Modifiers.Shift, 0x04));
+        }
+
+        private static void CheckFrame(string expected, int slot, ButtonAction action)
+        {
+            byte[] keys = action.EncodeKeys();
+            Equal(expected, Hex(Wire.Frame(Wire.CmdWrite, MouseImage.SlotsAt + slot * MouseImage.SlotSize, keys,
+                Math.Min(keys.Length, Wire.MaxData))), "frame");
+        }
+
+        private static void Test_key_combination_matches_recorded_traffic()
+        {
+            Equal("06 80 01 00 80 02 00 81 04 00 40 01 00 40 02 00 41 04 00 ff",
+                Hex(ButtonAction.ForKey(Modifiers.Ctrl | Modifiers.Shift, 0x04).EncodeKeys()), "Ctrl+Shift+A");
+        }
+
+        private static void Test_media_key_matches_recorded_traffic()
+        {
+            Equal("02 82 cd 00 42 cd 00 f5", Hex(ButtonAction.ForMedia(0xCD).EncodeKeys()), "play / pause");
+        }
+
+        private static void Test_macro_matches_recorded_traffic()
+        {
+            Macro macro = new Macro("a");
+            int[] clicks = { 0x01, 0x02, 0x04, 0x10, 0x08 };
+            foreach (int click in clicks)
+            {
+                macro.Steps.Add(new MacroStep(EventKind.Mouse, click, true, 50));
+                macro.Steps.Add(new MacroStep(EventKind.Mouse, click, false, 3));
+            }
+            macro.Steps.Add(new MacroStep(EventKind.Key, 0x05, true, 3));
+            macro.Steps.Add(new MacroStep(EventKind.Modifier, 0x02, true, 1234));
+            macro.Steps.Add(new MacroStep(EventKind.Key, 0x05, false, 3));
+            macro.Steps.Add(new MacroStep(EventKind.Modifier, 0x02, false, 3));
+            string expected = "00 0e 84 01 00 00 32 44 01 00 00 03 84 02 00 00 32 44 02 00 00 03 84 04 00 00 32 " +
+                "44 04 00 00 03 84 10 00 00 32 44 10 00 00 03 84 08 00 00 32 44 08 00 00 03 81 05 00 00 03 " +
+                "80 02 00 04 d2 41 05 00 00 03 40 02 00 00 03 a9";
+            byte[] data = macro.Encode();
+            Equal("02 61 00", Wire.Hex(data, 0, 3), "name");
+            Equal(expected, Wire.Hex(data, 0x1E, (expected.Length + 1) / 3), "steps");
+            Equal(0x1E + (expected.Length + 1) / 3, Macro.UsedLength(data), "length");
+        }
+
+        // ---- settings ----
+
+        private static void Test_dpi_steps()
+        {
+            Equal((byte)0x00, Dpi.ToCode(100), "100");
+            Equal((byte)0x0B, Dpi.ToCode(1000), "1000");
+            Equal((byte)0x12, Dpi.ToCode(1600), "1600");
+            Equal((byte)0x3B, Dpi.ToCode(5000), "5000");
+            Equal((byte)0x77, Dpi.ToCode(10000), "10000");
+            Equal((byte)0xBD, Dpi.ToCode(16000), "16000");
+            for (int dpi = 100; dpi <= 16000; dpi += 100) Equal(dpi, Dpi.FromCode(Dpi.ToCode(dpi)), "there and back");
+            for (int code = 1; code < 256; code++) True(Dpi.FromCode((byte)code) >= Dpi.FromCode((byte)(code - 1)), "rising");
+        }
+
+        private static void Test_every_button_action_survives_the_trip()
+        {
+            List<ButtonAction> actions = new List<ButtonAction>();
+            actions.Add(ButtonAction.Nothing());
+            actions.Add(ButtonAction.ForPollingCycle());
+            actions.Add(ButtonAction.ForLightToggle());
+            foreach (ClickKind click in Enum.GetValues(typeof(ClickKind))) actions.Add(ButtonAction.ForClick(click));
+            foreach (DpiMove move in Enum.GetValues(typeof(DpiMove))) actions.Add(ButtonAction.ForDpi(move));
+            foreach (MediaInfo media in KeyTable.Media) actions.Add(ButtonAction.ForMedia(media.Usage));
+            foreach (KeyInfo key in KeyTable.Keys)
+            {
+                actions.Add(ButtonAction.ForKey(Modifiers.None, key.Usage));
+                actions.Add(ButtonAction.ForKey(Modifiers.Ctrl | Modifiers.RightAlt, key.Usage));
+            }
+            foreach (Modifiers one in KeyTable.AllModifiers) actions.Add(ButtonAction.ForKey(one, 0));
+            actions.Add(ButtonAction.ForRapidClicks(3, 58));
+            actions.Add(ButtonAction.ForMacro(14, ButtonAction.RepeatWhileHeld));
+
+            MouseImage image = new MouseImage();
+            foreach (ButtonAction action in actions)
+            {
+                image.SetButton(9, action);
+                ButtonAction back = image.GetButton(9);
+                Equal(action.Kind, back.Kind, action.Describe(image));
+                Equal(action.Describe(image), back.Describe(image), "words");
+                Equal(Hex(action.EncodeRecord()), Hex(back.EncodeRecord()), "record");
+                Equal(action.Repeat, back.Repeat, "repeat");
+            }
+        }
+
+        private static void Test_unknown_button_records_are_kept_as_they_are()
+        {
+            MouseImage image = new MouseImage();
+            image.Put(MouseImage.ButtonsAt, new byte[] { 0x08, 0x01, 0x00, 0x4C });
+            ButtonAction action = image.GetButton(0);
+            Equal(ActionKind.Other, action.Kind, "kind");
+            image.SetButton(0, action);
+            Equal("08 01 00 4c", Hex(image.Get(MouseImage.ButtonsAt, 4)), "bytes");
+        }
+
+        private static void Test_too_many_keys_for_a_button()
+        {
+            True(ButtonAction.KeyProblem(Modifiers.Ctrl | Modifiers.Shift, 4) == null, "two modifiers fit");
+            True(ButtonAction.KeyProblem(Modifiers.Ctrl | Modifiers.Shift | Modifiers.Alt, 4) != null, "three don't");
+            True(ButtonAction.KeyProblem(Modifiers.None, 0) != null, "no key at all");
+        }
+
+        private static void Test_macro_rules()
+        {
+            Macro macro = new Macro("run");
+            True(macro.Problem() != null, "empty");
+            macro.Steps.Add(new MacroStep(EventKind.Key, 4, true, 0));
+            True(macro.Problem().Contains("never released"), "a stuck key is refused");
+            macro.Steps.Add(new MacroStep(EventKind.Key, 4, false, 65535));
+            Equal((string)null, macro.Problem(), "complete");
+            macro.Name = "fifteen letters";
+            True(macro.Problem() != null, "long name");
+            macro.Name = "fourteen chars";
+            for (int i = 0; i < 34; i++)
+            {
+                macro.Steps.Add(new MacroStep(EventKind.Key, 5, true, 1));
+                macro.Steps.Add(new MacroStep(EventKind.Key, 5, false, 1));
+            }
+            Equal(70, macro.Steps.Count, "steps");
+            Macro back = Macro.Decode(macro.Encode());
+            Equal("fourteen chars", back.Name, "name");
+            Equal(70, back.Steps.Count, "steps back");
+            Equal(65535, back.Steps[1].PauseMs, "pause");
+            macro.Steps.Add(new MacroStep(EventKind.Key, 5, false, 1));
+            True(macro.Problem() != null, "71 steps");
+        }
+
+        private static void Test_no_two_keys_share_a_number_or_a_name()
+        {
+            HashSet<int> usages = new HashSet<int>();
+            HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<System.Windows.Forms.Keys> windows = new HashSet<System.Windows.Forms.Keys>();
+            foreach (KeyInfo key in KeyTable.Keys)
+            {
+                True(usages.Add(key.Usage), "number of " + key.Name);
+                True(names.Add(key.Name), "name " + key.Name);
+                if (key.Windows != System.Windows.Forms.Keys.None) True(windows.Add(key.Windows), "Windows key of " + key.Name);
+            }
+        }
+
+        private static void Test_regions_do_not_overlap_and_stay_off_the_dpi_byte()
+        {
+            bool[] used = new bool[MouseImage.Size];
+            foreach (Region region in MouseImage.Regions)
+                for (int i = 0; i < region.Length; i++)
+                {
+                    True(!used[region.Address + i], region.Name + " overlaps");
+                    used[region.Address + i] = true;
+                }
+            True(!used[MouseImage.DpiByteAt] && !used[MouseImage.DpiByteAt + 1], "DPI level byte");
+            True(!used[MouseImage.ProfileAt], "profile byte");
+        }
+
+        // ---- talking to the (simulated) mouse ----
+
+        private static void Test_reading_never_writes()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            HashSet<byte> commands = new HashSet<byte>();
+            mouse.OnRequest = delegate(byte[] frame) { commands.Add(frame[1]); };
+            MouseSession session = Ready(mouse);
+            session.Link.Battery();
+            StringBuilder text = new StringBuilder();
+            Report.Describe(session, text);
+            Equal(0, mouse.Writes.Count, "writes");
+            foreach (byte command in commands)
+                True(command == Wire.CmdRead || command == Wire.CmdOnline || command == Wire.CmdBattery, "command " + command);
+            True(text.ToString().Contains("as expected"), text.ToString());
+        }
+
+        private static void Test_lost_answers_and_stray_reports_are_survived()
+        {
+            SimulatedMouse mouse = new SimulatedMouse { LoseAnswers = 0.05 };
+            mouse.OnRequest = delegate { mouse.Inject(new byte[] { 0x01, 0, 0, 0, 0, 0, 0, 0 }); };
+            MouseSession session = Session(mouse);
+            MouseImage image = session.ReadSettings(null);
+            True(session.Link.Retries > 0, "some answers were lost");
+            for (int i = 0; i < MouseImage.MainSize; i++) Equal(mouse.Memory[i], image.Data[i], "byte " + i);
+        }
+
+        private static void Test_sleeping_mouse()
+        {
+            SimulatedMouse mouse = new SimulatedMouse { Asleep = true };
+            MouseSession session = Session(mouse);
+            Throws<MouseAsleepException>(delegate { session.ReadSettings(null); }, "reading");
+            mouse.Asleep = false;
+            int requests = 0;
+            mouse.OnRequest = delegate { if (++requests == 20) mouse.Asleep = true; };
+            Throws<MouseAsleepException>(delegate { session.ReadSettings(null); }, "falling asleep halfway");
+        }
+
+        private static void Test_changes_are_written_and_read_back()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            MouseImage target = session.Current.Clone();
+            target.SetButton(4, ButtonAction.ForKey(Modifiers.Shift, 0x1E));
+            target.PollingRate = 500;
+            target.SetDpi(1, 1600);
+            target.Light = LightMode.Steady;
+            target.LightColour = System.Drawing.Color.FromArgb(1, 2, 3);
+            // The button already played keys, so only its key slot changes, not its record.
+            Equal(5, session.Write(target, false, null), "settings written");
+            Equal("0180: 04 80 02 00 81 1e 00 40 02 00", mouse.Writes[0], "keys first");
+            Equal("018a: 41 1e 00 8f", mouse.Writes[1], "rest of the keys");
+
+            MouseImage again = Session(mouse).ReadSettings(null);
+            Equal("Shift + 1", again.GetButton(4).Describe(again), "button");
+            Equal(500, again.PollingRate, "polling");
+            Equal(1600, again.GetDpi(1), "dpi");
+            Equal(LightMode.Steady, again.Light, "light");
+            Equal(0, again.LayoutProblems().Count, "checksums");
+            Equal(0, MouseSession.Differences(session.Current, target, false).Count, "nothing left to write");
+        }
+
+        private static void Test_only_the_changed_setting_is_written()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            MouseImage target = session.Current.Clone();
+            target.SetButton(0, ButtonAction.ForClick(ClickKind.Back));
+            session.Write(target, false, null);
+            Equal(1, mouse.Writes.Count, "writes");
+            Equal("0060: 01 08 00 4c", mouse.Writes[0], "the write");
+        }
+
+        private static void Test_no_write_without_a_backup()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Session(mouse);
+            MouseImage target = session.ReadSettings(null).Clone();
+            target.PollingRate = 125;
+            Throws<MouseException>(delegate { session.Write(target, false, null); }, "no backup");
+            Equal(0, mouse.Writes.Count, "writes");
+        }
+
+        private static void Test_no_write_to_a_mouse_with_another_layout()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            mouse.Memory[MouseImage.ButtonsAt + 3] ^= 0x10;
+            MouseSession session = Ready(mouse);
+            MouseImage target = session.Current.Clone();
+            target.PollingRate = 125;
+            Throws<MouseException>(delegate { session.Write(target, false, null); }, "bad layout");
+            Equal(0, mouse.Writes.Count, "writes");
+        }
+
+        private static void Test_no_write_after_the_profile_switch_was_moved()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            MouseImage target = session.Current.Clone();
+            target.PollingRate = 125;
+            mouse.Memory[MouseImage.ProfileAt] = 1;
+            True(Throws<MouseException>(delegate { session.Write(target, false, null); }, "profile").Message.Contains("other profile"), "says why");
+            Equal(0, mouse.Writes.Count, "writes");
+            session.ReadSettings(null);
+            True(!session.HasBackup, "the other profile needs its own backup");
+        }
+
+        private static void Test_no_write_that_removes_the_last_left_click()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            MouseImage target = session.Current.Clone();
+            target.SetButton(7, ButtonAction.Nothing());
+            Throws<MouseException>(delegate { session.Write(target, false, null); }, "no left click");
+            target.SetButton(6, ButtonAction.ForClick(ClickKind.Left));
+            Equal(2, session.Write(target, false, null), "swapped buttons are fine");
+        }
+
+        private static void Test_a_write_the_mouse_ignores_is_noticed()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            byte[] tooLong = new byte[23];
+            tooLong[0] = 7;
+            Throws<MouseException>(delegate { session.Link.WriteVerified(MouseImage.SlotsAt, tooLong); }, "ignored write");
+        }
+
+        private static void Test_stopping_halfway_keeps_track()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            MouseImage target = session.Current.Clone();
+            for (int i = 0; i < 6; i++) target.SetButton(i, ButtonAction.ForClick(ClickKind.Back));
+            mouse.OnRequest = delegate { if (mouse.Writes.Count == 3) mouse.Asleep = true; };
+            Throws<MouseException>(delegate { session.Write(target, false, null); }, "asleep halfway");
+            mouse.OnRequest = null;
+            mouse.Asleep = false;
+
+            session.ReadSettings(null);
+            session.Write(target, false, null);
+            for (int i = 0; i < 6; i++) Equal((byte)0x08, mouse.Memory[MouseImage.ButtonsAt + i * 4 + 1], "button " + i);
+        }
+
+        private static void Test_backup_and_restore_bring_back_every_byte()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            string backup = session.BackupPath;
+            byte[] before = (byte[])mouse.Memory.Clone();
+
+            MouseImage target = session.Current.Clone();
+            Macro macro = new Macro("hello");
+            macro.Steps.Add(new MacroStep(EventKind.Key, 0x0B, true, 20));
+            macro.Steps.Add(new MacroStep(EventKind.Key, 0x0B, false, 3));
+            target.SetMacro(3, macro);
+            target.SetButton(12, ButtonAction.ForMacro(3, 2));
+            target.SetButton(13, ButtonAction.ForKey(Modifiers.Ctrl | Modifiers.Alt, 0x3A));
+            target.SetDpi(4, 700);
+            session.Write(target, false, null);
+            True(Hex(before) != Hex(mouse.Memory), "something changed");
+
+            session.Backup(Path.Combine(folder, "second.txt"), null);
+            mouse.Writes.Clear();
+            MouseImage saved = BackupFile.Load(backup);
+            session.Write(saved, true, null);
+            Equal(Hex(before), Hex(mouse.Memory), "memory");
+            True(mouse.Writes.Count < 60, "only what differs is written, not all of the memory: " + mouse.Writes.Count);
+        }
+
+        private static void Test_no_backup_is_kept_when_the_profile_switch_was_moved()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Session(mouse);
+            session.ReadSettings(null);
+            mouse.Memory[MouseImage.ProfileAt] = 1;
+            string path = Path.Combine(folder, "other profile.txt");
+            Throws<MouseException>(delegate { session.Backup(path, null); }, "profile moved");
+            True(!File.Exists(path) && !session.HasBackup, "nothing saved");
+        }
+
+        // ---- the keyboard ----
+
+        private static void Test_captured_keys()
+        {
+            Equal("A", KeyCapture.Usage(0x41, 0x001E0001).ToString2(), "A");
+            Equal("Enter", KeyCapture.Usage(0x0D, 0x001C0001).ToString2(), "Enter");
+            Equal("Num Enter", KeyCapture.Usage(0x0D, 0x011C0001).ToString2(), "Num Enter");
+            Equal("Up", KeyCapture.Usage(0x26, 0x01480001).ToString2(), "arrow");
+            Equal("Num 8", KeyCapture.Usage(0x26, 0x00480001).ToString2(), "number pad without Num Lock");
+            Equal("Num 8", KeyCapture.Usage(0x68, 0x00480001).ToString2(), "number pad");
+            Equal(Modifiers.RightCtrl, KeyCapture.Modifier(0x11, 0x011D0001), "right Ctrl");
+            Equal(Modifiers.Ctrl, KeyCapture.Modifier(0x11, 0x001D0001), "left Ctrl");
+            Equal(Modifiers.RightShift, KeyCapture.Modifier(0x10, 0x00360001), "right Shift");
+            Equal(Modifiers.None, KeyCapture.Modifier(0x41, 0x001E0001), "not a modifier");
+        }
+
+        private static void Test_the_icon_by_the_clock_shows_its_number()
+        {
+            for (int percent = 0; percent <= 100; percent += 10)
+                foreach (bool fresh in new[] { true, false })
+                {
+                    BatteryState battery = new BatteryState { Percent = percent, Fresh = fresh };
+                    using (System.Drawing.Bitmap picture = Tray.Draw(percent.ToString(), battery).ToBitmap())
+                    {
+                        System.Drawing.Color back = picture.GetPixel(0, 0);
+                        int light = 0, edge = 0;
+                        for (int x = 0; x < picture.Width; x++)
+                            for (int y = 0; y < picture.Height; y++)
+                            {
+                                bool digit = picture.GetPixel(x, y).GetBrightness() > back.GetBrightness() + 0.3F;
+                                if (digit) light++;
+                                if (digit && (x == 0 || x == picture.Width - 1)) edge++;
+                            }
+                        True(light >= picture.Width, percent + "% shows only " + light + " light dots");
+                        True(edge == 0, percent + "% runs off the icon");
+                    }
+                }
+        }
+
+        private static string ToString2(this int usage) { return KeyTable.KeyName(usage); }
+
+        private static void Test_a_macro_with_no_steps_behind_it_is_refused()
+        {
+            MouseSession session = Ready(new SimulatedMouse());
+            MouseImage target = session.Current.Clone();
+            target.SetButton(12, ButtonAction.ForMacro(3, 1));
+            Throws<MouseException>(delegate { session.Write(target, false, null); }, "empty macro");
+        }
+
+        private static void Test_clearing_a_macro()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            MouseImage target = session.Current.Clone();
+            Macro macro = new Macro("x");
+            macro.Steps.Add(new MacroStep(EventKind.Key, 0x0B, true, 3));
+            macro.Steps.Add(new MacroStep(EventKind.Key, 0x0B, false, 3));
+            target.SetMacro(0, macro);
+            session.Write(target, false, null);
+            target = session.Current.Clone();
+            target.ClearMacro(0);
+            session.Write(target, false, null);
+            True(Session(mouse).ReadSettings(null).GetMacro(0) == null, "gone");
+        }
+
+        private static void Test_damaged_backups_are_refused()
+        {
+            MouseSession session = Ready(new SimulatedMouse());
+            string text = File.ReadAllText(session.BackupPath);
+            string path = Path.Combine(folder, "damaged.txt");
+
+            File.WriteAllText(path, text.Replace("0060: 05", "0060: 06"));
+            Throws<MouseException>(delegate { BackupFile.Load(path); }, "changed byte");
+            File.WriteAllText(path, text.Substring(0, text.Length / 2));
+            Throws<MouseException>(delegate { BackupFile.Load(path); }, "cut short");
+            File.WriteAllText(path, "shopping list");
+            Throws<MouseException>(delegate { BackupFile.Load(path); }, "another file");
+        }
+    }
+}

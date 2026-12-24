@@ -1,0 +1,9 @@
+# Built by build.cmd and test.cmd
+*.exe
+*.pdb
+
+# What the app read from a mouse
+report*.txt
+
+# Downloads and packages
+*.zip
