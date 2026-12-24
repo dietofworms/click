@@ -77,8 +77,8 @@ namespace Click
             preview = new LightPreview();
             preview.Bounds = Ui.R(12, 24, 256, 250);
             look.Controls.Add(preview);
-            Ui.Label(look, "The coloured lights share this one setting, so they can't have different colours.", 12, 284, 256, 40);
-            Ui.Label(look, "The thumb buttons always light up red. Nothing lights up while the mouse is in eco mode.", 12, 328, 256, 60);
+            Ui.Label(look, "All the lights share this one setting, the thumb buttons too, so they can't have different colours.", 12, 284, 256, 54);
+            Ui.Label(look, "Nothing lights up while the mouse is asleep or in eco mode.", 12, 338, 256, 40);
             Ui.Label(look, "Lights use a good part of the battery.", 12, 394, 256, 40);
         }
 

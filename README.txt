@@ -63,8 +63,8 @@ with a thumb button. Windows doesn't let Click send keys to a program that runs 
 
 
 LIGHTS
-The coloured lights share one setting, so they can't have different colours. The thumb buttons
-always light up red; the mouse has no setting for that. In eco mode nothing lights up.
+All the lights share one setting, the thumb buttons too, so they can't have different colours.
+Nothing lights up in eco mode, or while the mouse is asleep.
 
 
 BATTERY
@@ -99,16 +99,20 @@ and the Apps page in 1.4:
   answers. The memory was laid out as expected, and the battery read 80%.
 - The twelve thumb buttons typed what the app said they would: 1 to 9, 0, + and -.
 
-Against a simulated mouse only: writing, restoring a backup, every page of the window, the button map
+Version 1.4 on the same PC and mouse, also over the wireless receiver:
+- It built, and all 43 automatic tests passed.
+- It wrote one change, the light colour from red to blue, after saving a backup. Reports from before
+  and after differ only in that colour. All the lights turned blue, the thumb buttons too.
+
+Against a simulated mouse only: writing anything but the lights, restoring a backup, the button map,
 the battery history and the Apps page. How Windows treats the key combinations was tried on Wine,
 which copies Windows. Messages the app sends were also compared with recorded traffic from real
 mice.
 
-Not tested yet: writing to a real mouse, the cable, printing, and the Apps
-page on real Windows and in a game. The things to look at first:
+Not tested yet: writing buttons, DPI, polling rate or macros to a real mouse, restoring a backup to
+one, the cable, printing, and the Apps page in use on real Windows and in a game. The things to look at first:
 - Do keys stay held while a side button is held? The published notes disagree.
 - Does a button with only Shift, Ctrl or Alt on it work?
-- Which lights follow the colour setting.
 - What the byte after the polling rate means. Notes disagree on whether it is the active DPI level or
   the number of levels in use. On the real mouse it read 5, which doesn't settle it. The app shows it
   in the report and never changes it.
