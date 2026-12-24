@@ -885,5 +885,142 @@ namespace Click
             int size = System.Runtime.InteropServices.Marshal.SizeOf(typeof(WindowsDesktop.Input));
             Equal(IntPtr.Size == 8 ? 40 : 28, size, "size of what SendInput takes");
         }
+
+        // ---- battery colours ----
+
+        private static readonly DateTime Noon = new DateTime(2026, 12, 24, 12, 0, 0);
+
+        /// <summary>Does what the window does for one battery reading. Returns the stage changed to, or -1.</summary>
+        private static int Tend(BatteryLights lights, MouseSession session, int percent, DateTime now)
+        {
+            LightPlan plan = lights.Next(session.Current, percent, now);
+            if (plan == null) return -1;
+            lights.Begin(plan, session.Current, now);
+            session.WriteLight(plan, session.BackupPath);
+            lights.Done(plan, session.Current);
+            return plan.Stage;
+        }
+
+        private static string Light(SimulatedMouse mouse) { return Wire.Hex(mouse.Memory, MouseImage.ColourAt, 10); }
+
+        private static void Test_the_lights_follow_the_battery_and_come_back()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            byte[] before = (byte[])mouse.Memory.Clone();
+            BatteryLights lights = new BatteryLights(null);
+            Equal(-1, Tend(lights, session, 10, Noon), "off from the start");
+            lights.Switch(true);
+            Equal(-1, Tend(lights, session, 40, Noon), "40%");
+            Equal(1, Tend(lights, session, 30, Noon), "30%");
+            Equal("ff 5a 00 fc 01 54", Light(mouse).Substring(0, 17), "steady orange");
+            Equal(2, mouse.Writes.Count, "writes for one stage");
+            Equal(-1, Tend(lights, session, 30, Noon), "still 30%");
+            Equal(-1, Tend(lights, session, 40, Noon), "a wobble up");
+            Equal(2, Tend(lights, session, 20, Noon), "20%");
+            Equal(3, mouse.Writes.Count, "only the colour changes for red");
+            Equal(-1, Tend(lights, session, 40, Noon), "charging");
+            Equal(0, Tend(lights, session, 50, Noon), "charged enough");
+            for (int i = 0; i < before.Length; i++) Equal(before[i], mouse.Memory[i], "byte " + i.ToString("x4"));
+            Equal(-1, Tend(lights, session, 100, Noon), "nothing left to do");
+        }
+
+        private static void Test_the_own_colour_survives_a_crash()
+        {
+            string path = Path.Combine(folder, "lights", "lights.txt");
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            string own = Light(mouse);
+            BatteryLights lights = new BatteryLights(path);
+            lights.Switch(true);
+            LightPlan plan = lights.Next(session.Current, 30, Noon);
+            lights.Begin(plan, session.Current, Noon);
+            session.WriteLight(plan, session.BackupPath); // and the app stops here, before Done
+
+            lights = new BatteryLights(path);
+            True(lights.On, "still on");
+            session = Ready(mouse);
+            True(lights.Showing(session.Current), "knows that the colour isn't the person's");
+            int writes = mouse.Writes.Count;
+            Equal(1, Tend(lights, session, 30, Noon), "finishes what it began");
+            Equal(writes, mouse.Writes.Count, "without writing anything again");
+            lights = new BatteryLights(path);
+            Equal(0, Tend(lights, session, 90, Noon), "charged while the app was closed");
+            Equal(own, Light(mouse), "own colour");
+
+            // Switched off while the lights are orange: the own colour comes back too.
+            Equal(1, Tend(lights, session, 30, Noon), "orange again");
+            lights.Switch(false);
+            Equal(0, Tend(lights, session, 30, Noon), "off");
+            Equal(own, Light(mouse), "own colour again");
+        }
+
+        private static void Test_a_colour_picked_meanwhile_is_left_alone()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            BatteryLights lights = new BatteryLights(null);
+            lights.Switch(true);
+            Tend(lights, session, 30, Noon);
+            MouseImage target = session.Current.Clone();
+            target.LightColour = System.Drawing.Color.FromArgb(0, 0, 255);
+            session.Write(target, false, null);
+            Equal(-1, Tend(lights, session, 30, Noon), "not orange again");
+            Equal(2, Tend(lights, session, 20, Noon), "but red at 20%");
+            Equal(0, Tend(lights, session, 60, Noon), "back");
+            Equal("00 00 ff 56 01 54", Light(mouse).Substring(0, 17), "the newer colour");
+
+            Tend(lights, session, 30, Noon);
+            session.Write(target, false, null);
+            int writes = mouse.Writes.Count;
+            Equal(-1, Tend(lights, session, 100, Noon), "charged, and the colour is already the person's");
+            Equal(writes, mouse.Writes.Count, "nothing written");
+
+            target.Light = LightMode.Off;
+            session.Write(target, false, null);
+            writes = mouse.Writes.Count;
+            Equal(-1, Tend(lights, session, 10, Noon.AddDays(1)), "lights that are off");
+            Equal(-1, Tend(lights, session, 90, Noon.AddDays(1)), "stay off");
+            Equal(writes, mouse.Writes.Count, "nothing written for lights that are off");
+        }
+
+        private static void Test_battery_colours_have_a_daily_limit()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            BatteryLights lights = new BatteryLights(null);
+            lights.Switch(true);
+            int done = 0;
+            for (int i = 0; i < 20; i++) if (Tend(lights, session, i % 2 == 0 ? 10 : 100, Noon) >= 0) done++;
+            Equal(BatteryLights.MostPerDay, done, "changes in one day");
+            True(Tend(lights, session, 10, Noon.AddDays(1)) >= 0, "the next day");
+        }
+
+        private static void Test_battery_colours_write_only_what_is_safe()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Session(mouse);
+            session.ReadSettings(null);
+            LightPlan plan = new LightPlan { Stage = 1, Colour = System.Drawing.Color.Orange, Mode = LightMode.Steady };
+            Throws<MouseException>(delegate { session.WriteLight(plan, null); }, "no backup");
+            string backup = Ready(mouse).BackupPath;
+            mouse.Memory[MouseImage.ProfileAt] = 1;
+            Throws<MouseException>(delegate { session.WriteLight(plan, backup); }, "the other profile came on");
+            session.ReadSettings(null);
+            Throws<MouseException>(delegate { session.WriteLight(plan, backup); }, "a backup of the other profile");
+            mouse.Memory[MouseImage.ProfileAt] = 0;
+            session.ReadSettings(null);
+            mouse.Asleep = true;
+            Throws<MouseAsleepException>(delegate { session.WriteLight(plan, backup); }, "asleep");
+            Equal(0, mouse.Writes.Count, "written");
+
+            string path = Path.Combine(folder, "lights", "odd.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, "Click battery colours 1\non = yes\nprofile 1 stage = 1\nprofile 1 own = purple Steady\n");
+            BatteryLights odd = new BatteryLights(path);
+            True(!odd.On && !odd.Usable && odd.Problem != null, "a damaged file switches it off");
+            odd.Switch(true);
+            True(!odd.On && File.ReadAllText(path).Contains("purple"), "and stays as it is");
+        }
     }
 }

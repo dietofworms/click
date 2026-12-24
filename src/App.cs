@@ -8,7 +8,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Click")]
 [assembly: AssemblyDescription("Settings for the Redragon Impact Elite (M913) mouse")]
 [assembly: AssemblyProduct("Click")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 namespace Click
 {
@@ -18,7 +18,7 @@ namespace Click
     /// </summary>
     public static class App
     {
-        public const string Version = "1.4";
+        public const string Version = "1.5";
 
         [STAThread]
         public static int Main(string[] arguments)

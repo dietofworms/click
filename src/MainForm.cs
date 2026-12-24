@@ -27,6 +27,8 @@ namespace Click
         private int ticks;
         private readonly BatteryState battery = new BatteryState();
         private readonly BatteryHistory history;
+        private readonly BatteryLights lights;
+        private DateTime lightsAgain; // not before this, after a try
         private readonly Tray tray;
         private bool asleep;
 
@@ -70,7 +72,9 @@ namespace Click
             lightPage = new LightPage(this);
             dpiPage = new DpiPage(this);
             history = demo ? DemoHistory() : new BatteryHistory(BatteryHistory.FilePath);
-            batteryPage = new BatteryPage(this, history);
+            lights = new BatteryLights(demo ? null : BatteryLights.FilePath);
+            batteryPage = new BatteryPage(this, history, lights);
+            batteryPage.ColoursWanted += SwitchColours;
             macrosPage = new MacrosPage(this);
             mapPage = new ButtonMapPage(this, demo ? null : ButtonMap.FilePath);
             appsPage = new AppsPage(this, demo ? null : AppSettings.FilePath);
@@ -477,6 +481,63 @@ namespace Click
             if (wasAsleep && awake) Refill(); // also clears a message about it
             else if (asleep != wasAsleep) ShowState();
             else ShowBattery();
+            if (level >= 0) await TendLights();
+        }
+
+        // ---- the battery colours ----
+
+        /// <summary>The backup is made when the box is ticked, so that later changes are quick.</summary>
+        private async void SwitchColours(bool on)
+        {
+            lights.Switch(on);
+            lightsAgain = DateTime.MinValue;
+            if (on && !working && session != null && session.Current != null) await BackUpForLights();
+            if (IsDisposed) return;
+            ShowBattery();
+            if (battery.Fresh) await TendLights();
+        }
+
+        private async Task<string> BackUpForLights()
+        {
+            string problem = await Run("Saving a backup for the battery colours. Keep the mouse moving a little.",
+                delegate(Action<int> progress) { session.Backup(null, progress); });
+            if (problem == null && session != null) lights.NoteBackup(session.Current, session.BackupPath);
+            else if (problem != null && session != null) Warn(problem);
+            return problem;
+        }
+
+        /// <summary>Changes the lights if the battery asks for it. It never gets in the way of changes that still wait.</summary>
+        private async Task TendLights()
+        {
+            if (working || session == null || session.Current == null || ChangeCount() > 0 || DateTime.Now < lightsAgain) return;
+            LightPlan plan = lights.Next(session.Current, battery.Percent, DateTime.Now);
+            if (plan == null) return;
+            lightsAgain = DateTime.Now.AddMinutes(5);
+            string backup = lights.BackupOf(session.Current);
+            if (backup == null || !File.Exists(backup))
+            {
+                if (await BackUpForLights() != null || session == null) return;
+                backup = session.BackupPath;
+            }
+            MouseSession current = session;
+            string problem = await Run("Changing the lights for the battery", delegate
+            {
+                lights.Begin(plan, current.Current, DateTime.Now);
+                current.WriteLight(plan, backup);
+                lights.Done(plan, current.Current);
+            });
+            if (session == null || IsDisposed) return;
+            if (problem == null)
+            {
+                edit = session.Current.Clone();
+                EditChanged();
+                ShowBattery();
+                Say(plan.Stage == 0 ? "The battery is charged, so the lights have their own colour back."
+                    : "The battery is at " + battery.Percent + "%, so the lights turned " + (plan.Stage == 1 ? "orange." : "red."));
+                return;
+            }
+            if (!asleep) await ReadMouse(true); // the settings may have changed on the mouse itself
+            if (session != null) Warn(problem);
         }
 
         /// <summary>Reads the settings. Waiting changes are kept only if the mouse still holds what they were based on.</summary>

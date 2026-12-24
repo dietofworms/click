@@ -82,10 +82,16 @@ namespace Click
         private readonly BatteryHistory history;
         private readonly BatteryPicture picture;
         private readonly Label percent, when, guess, detail, trouble;
+        private readonly BatteryLights lights;
+        private readonly CheckBox colours;
         private readonly BatteryGraph graph;
 
-        public BatteryPage(IEditor editor, BatteryHistory history) : base(editor, "Battery")
+        /// <summary>The person ticked or cleared the box for the battery colours.</summary>
+        public event Action<bool> ColoursWanted;
+
+        public BatteryPage(IEditor editor, BatteryHistory history, BatteryLights lights) : base(editor, "Battery")
         {
+            this.lights = lights;
             this.history = history;
             GroupBox now = Ui.Group(this, "Now", 10, 8, 280, 112);
             picture = new BatteryPicture();
@@ -100,15 +106,20 @@ namespace Click
             guess.Font = Ui.Heading;
             detail = Ui.Label(next, "", 14, 58, 494, 44);
 
-            GroupBox past = Ui.Group(this, "The last two weeks", 10, 128, 812, 252);
+            GroupBox past = Ui.Group(this, "The last two weeks", 10, 128, 812, 232);
             graph = new BatteryGraph();
-            graph.Bounds = Ui.R(12, 22, 788, 220);
+            graph.Bounds = Ui.R(12, 22, 788, 200);
             past.Controls.Add(graph);
 
             Ui.Label(this, "The mouse reports steps of 10%, and only while it is awake. It falls asleep about 20 seconds after you stop moving it. " +
                 "Levels are noted while the app is open, also when it is minimised to the clock. You get one message there when the level drops to " +
-                BatteryState.LowPercent + "%.", 12, 390, 808, 36);
-            trouble = Ui.Label(this, "", 12, 430, 808, 18);
+                BatteryState.LowPercent + "%.", 12, 368, 808, 36);
+            colours = Ui.Check(this, "Turn the lights orange at " + BatteryLights.OrangeAt + "% and red at " + BatteryLights.RedAt +
+                "%, and back to your own colour once charged", 14, 406, 600);
+            colours.Checked = lights.On;
+            colours.Enabled = lights.Usable;
+            colours.CheckedChanged += delegate { if (ColoursWanted != null) ColoursWanted(colours.Checked); };
+            trouble = Ui.Label(this, "", 32, 432, 788, 18);
         }
 
         public void ShowBattery(BatteryState battery, bool onCable, DateTime utcNow)
@@ -124,7 +135,10 @@ namespace Click
             guess.Text = line;
             detail.Text = more;
             graph.Set(history.Readings, onCable ? null : result, utcNow);
-            trouble.Text = history.Problem == null ? "" : "The history can't be kept on disk: " + history.Problem;
+            trouble.Text = lights.Problem != null ? lights.Problem
+                : history.Problem != null ? "The history can't be kept on disk: " + history.Problem
+                : lights.Showing(Editor.Mouse) ? "The lights show the battery now. Your own colour comes back at " + BatteryLights.BackAt + "%."
+                : "A few small changes to the mouse per charge, at most " + BatteryLights.MostPerDay + " a day, and only while Click is open.";
         }
 
         /// <summary>The guess in words, no more exact than it is.</summary>
