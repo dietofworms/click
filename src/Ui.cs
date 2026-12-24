@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -178,26 +179,16 @@ namespace Click
             return path;
         }
 
-        /// <summary>The window's icon, drawn here so that no picture file has to come along.</summary>
-        public static Icon MakeIcon(int size)
+        /// <summary>
+        /// The window's icon, from the Click.ico inside the program. It holds a drawing for each size Windows asks
+        /// for, and the taskbar shows icons at three quarters of the normal size, so the window hands that one over.
+        /// The title bar takes its smaller drawing from the same file.
+        /// </summary>
+        public static Icon AppIcon()
         {
-            using (Bitmap bitmap = new Bitmap(size, size))
-            {
-                using (Graphics graphics = Graphics.FromImage(bitmap))
-                using (SolidBrush blue = new SolidBrush(Color.FromArgb(0, 103, 184)))
-                using (GraphicsPath body = Rounded(new Rectangle(size / 8, 0, size * 3 / 4, size - 1), size / 3))
-                {
-                    graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                    graphics.FillPath(blue, body);
-                    int dot = Math.Max(1, size / 9), pitch = Math.Max(2, size / 6);
-                    int left = (size - 2 * pitch - dot) / 2, top = (size - 3 * pitch - dot) / 2;
-                    graphics.SmoothingMode = SmoothingMode.None;
-                    for (int row = 0; row < 4; row++)
-                        for (int column = 0; column < 3; column++)
-                            graphics.FillRectangle(Brushes.White, left + column * pitch, top + row * pitch, dot, dot);
-                }
-                return Icon.FromHandle(bitmap.GetHicon());
-            }
+            int size = SystemInformation.IconSize.Width * 3 / 4;
+            using (Stream file = typeof(Ui).Assembly.GetManifestResourceStream("Click.ico"))
+                return new Icon(file, size, size);
         }
 
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]

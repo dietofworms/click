@@ -117,6 +117,9 @@ Version 1.4 on the same PC and mouse, also over the wireless receiver:
 - It wrote one change, the light colour from red to blue, after saving a backup. Reports from before
   and after differ only in that colour. All the lights turned blue, the thumb buttons too.
 
+Version 1.5 on the same PC: it built, and all 48 automatic tests passed. Nothing was written to the
+mouse with it. Version 1.6 changes only Click's icon.
+
 Against a simulated mouse only: writing anything but the lights, restoring a backup, the button map,
 the battery history, the Apps page, and the battery colours, which came in 1.5. How Windows treats the
 key combinations was tried on Wine, which copies Windows. Messages the app sends were also compared
@@ -156,4 +159,5 @@ src\BatteryHistory.cs         the levels over time and the guess
 src\ButtonMap.cs              the button map and its cheat sheet
 src\BackupFile.cs, Report.cs  backups and the report
 src\MainForm.cs, *Page.cs, Ui.cs   the window, made of Windows' own controls
+Click.ico                     the icon, drawn for this app, one drawing for each size
 tests\Tests.cs                the tests (run test.cmd)

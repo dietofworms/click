@@ -3,3 +3,4 @@
 # Windows needs these as they are, with its own line endings
 *.cmd -text
 README.txt -text
+*.ico binary
