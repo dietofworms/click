@@ -28,6 +28,7 @@ namespace Click
         public Action<byte[]> OnRequest;
 
         public string Description { get { return "Simulated mouse"; } }
+        public bool OnCable { get; set; }
 
         public SimulatedMouse()
         {

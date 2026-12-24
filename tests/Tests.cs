@@ -552,5 +552,121 @@ namespace Click
                 True(inside > 10000, "the page is nearly empty");
             }
         }
+
+        private static BatteryHistory History(params int[] hoursAndLevels)
+        {
+            BatteryHistory history = new BatteryHistory(null);
+            for (int i = 0; i < hoursAndLevels.Length; i += 2) history.Add(Start.AddHours(hoursAndLevels[i]), hoursAndLevels[i + 1]);
+            return history;
+        }
+
+        private static readonly DateTime Start = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        private static void Test_battery_history_notes_changes_and_one_line_an_hour()
+        {
+            string path = Path.Combine(folder, "battery", "history.csv");
+            BatteryHistory history = new BatteryHistory(path);
+            True(history.Add(Start, 80), "first");
+            True(!history.Add(Start.AddMinutes(30), 80), "same level, too soon");
+            True(history.Add(Start.AddMinutes(31), 70), "changed");
+            True(history.Add(Start.AddMinutes(95), 70), "same level, an hour later");
+            True(!history.Add(Start.AddMinutes(90), 60), "the clock went back");
+            File.AppendAllText(path, "rubbish\r\n2026-12-01 09:00:00Z,140\r\n");
+            BatteryHistory back = new BatteryHistory(path);
+            Equal(3, back.Readings.Count, "lines read back");
+            Equal(Start.AddMinutes(31), back.Readings[1].At, "time");
+            Equal(DateTimeKind.Utc, back.Readings[1].At.Kind, "kind of time");
+            Equal(70, back.Readings[1].Percent, "level");
+            True(back.Problem == null, "no problem");
+        }
+
+        private static void Test_the_guess_at_when_to_charge()
+        {
+            True(History().Guess(20) == null, "nothing known");
+            True(History(0, 90, 5, 80).Guess(20) == null, "one drop");
+            // 80 to 60 in 48 hours is 10% a day, so 60 to 20 takes 4 days.
+            BatteryGuess guess = History(0, 90, 5, 80, 29, 70, 53, 60, 54, 60).Guess(20);
+            Equal(10.0, Math.Round(guess.PercentPerDay, 6), "speed");
+            Equal(Start.AddHours(53 + 96), guess.LowAt, "day");
+            True(!guess.FromEarlierCharge, "this charge");
+            // A single step up is noise, not a charge.
+            Equal(guess.LowAt, History(0, 90, 5, 80, 29, 70, 40, 80, 41, 70, 53, 60).Guess(20).LowAt, "a wobble");
+            // After a charge the earlier speed still counts, from the new level.
+            BatteryGuess after = History(0, 90, 5, 80, 29, 70, 53, 60, 60, 80, 61, 100, 70, 90).Guess(20);
+            True(after.FromEarlierCharge, "earlier charge");
+            Equal(Start.AddHours(70 + 7 * 24), after.LowAt, "after charging");
+            True(History(0, 90, 1, 80, 2, 70).Guess(20) == null, "drops too close together to say");
+        }
+
+        private static void Test_the_guess_in_words()
+        {
+            DateTime now = Start.AddHours(1);
+            BatteryState battery = new BatteryState { Percent = 60, Fresh = true };
+            BatteryGuess guess = new BatteryGuess { LowAt = now.AddDays(5), PercentPerDay = 8.2 };
+            string line, more;
+            BatteryPage.Words(battery, false, guess, now, out line, out more);
+            True(line.StartsWith("Around ") && more.Contains("20%") && more.Contains("8% a day"), line + " / " + more);
+            BatteryPage.Words(battery, true, guess, now, out line, out more);
+            Equal("On the cable now", line, "cable");
+            BatteryPage.Words(battery, false, null, now, out line, out more);
+            Equal("Not known yet", line, "too little");
+            guess.LowAt = now.AddDays(-1);
+            BatteryPage.Words(battery, false, guess, now, out line, out more);
+            Equal("Soon", line, "overdue");
+            battery.Percent = 20;
+            BatteryPage.Words(battery, false, guess, now, out line, out more);
+            Equal("Now, when it suits you", line, "low");
+        }
+
+        private sealed class FakeEditor : IEditor
+        {
+            private readonly MouseImage image = Ready(new SimulatedMouse()).Current;
+            public MouseImage Edit { get { return image; } }
+            public MouseImage Mouse { get { return image; } }
+            public void EditChanged() { }
+        }
+
+        private static void Test_names_typed_on_the_map_page_are_kept_per_held_key()
+        {
+            string path = Path.Combine(folder, "typed", "map.txt");
+            using (ButtonMapPage page = new ButtonMapPage(new FakeEditor(), path))
+            {
+                page.ShowEdit();
+                page.SaveNow();
+                True(!File.Exists(path), "nothing typed, nothing saved");
+                System.Windows.Forms.TextBox first = Find<System.Windows.Forms.TextBox>(page, "Side 1");
+                System.Windows.Forms.ComboBox held = Find<System.Windows.Forms.ComboBox>(page, "Key held on the keyboard");
+                first.Text = "Stormstrike";
+                held.SelectedIndex = 1;
+                Equal("", first.Text, "nothing yet with Shift");
+                first.Text = "Earth Shock";
+                held.SelectedIndex = 0;
+                Equal("Stormstrike", first.Text, "back to no key");
+                page.SaveNow();
+            }
+            ButtonMap map = ButtonMap.Load(path);
+            Equal("Stormstrike", map[0, 0], "alone");
+            Equal("Earth Shock", map[1, 0], "with Shift");
+
+            File.WriteAllText(path, "shopping list");
+            using (ButtonMapPage page = new ButtonMapPage(new FakeEditor(), path))
+            {
+                page.ShowEdit();
+                Find<System.Windows.Forms.TextBox>(page, "Side 1").Text = "x";
+                page.SaveNow();
+            }
+            Equal("shopping list", File.ReadAllText(path), "a file that can't be read stays as it is");
+        }
+
+        private static T Find<T>(System.Windows.Forms.Control parent, string name) where T : System.Windows.Forms.Control
+        {
+            foreach (System.Windows.Forms.Control child in parent.Controls)
+            {
+                if (child is T && child.AccessibleName == name) return (T)child;
+                T below = Find<T>(child, name);
+                if (below != null) return below;
+            }
+            return null;
+        }
     }
 }

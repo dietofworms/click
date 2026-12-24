@@ -29,7 +29,7 @@ namespace Click
             try { map = path != null ? ButtonMap.Load(path) : Example(); }
             catch (Exception trouble)
             {
-                if (!(trouble is IOException || trouble is UnauthorizedAccessException)) throw;
+                if (!(trouble is IOException || trouble is UnauthorizedAccessException || trouble is InvalidDataException)) throw;
                 map = new ButtonMap();
                 locked = true; // the file stays as it is
                 problem = "The saved map can't be read, so changes here won't be kept: " + trouble.Message;

@@ -51,6 +51,8 @@ namespace Click
         private bool reading;
         private bool disposed;
 
+        public bool OnCable { get { return cable; } }
+
         public string Description
         {
             get { return cable ? "Impact Elite M913 (cable)" : "Impact Elite M913 (wireless receiver)"; }
