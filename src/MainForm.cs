@@ -42,6 +42,7 @@ namespace Click
         private readonly LightPage lightPage;
         private readonly DpiPage dpiPage;
         private readonly MacrosPage macrosPage;
+        private readonly ButtonMapPage mapPage;
         private readonly BackupsPage backupsPage;
         private readonly Button apply, undoAll, readAgain;
         private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
@@ -65,11 +66,12 @@ namespace Click
             lightPage = new LightPage(this);
             dpiPage = new DpiPage(this);
             macrosPage = new MacrosPage(this);
+            mapPage = new ButtonMapPage(this, demo ? null : ButtonMap.FilePath);
             backupsPage = new BackupsPage(this);
             backupsPage.BackupWanted += BackUpNow;
             backupsPage.RestoreWanted += Restore;
             backupsPage.ReportWanted += CopyReport;
-            pages = new Page[] { buttonsPage, lightPage, dpiPage, macrosPage, backupsPage };
+            pages = new Page[] { buttonsPage, lightPage, dpiPage, macrosPage, mapPage, backupsPage };
             tabs = new TabControl();
             tabs.Bounds = Ui.R(9, 10, 842, 498);
             tabs.TabPages.AddRange(pages);
@@ -162,6 +164,7 @@ namespace Click
                 return;
             }
             timer.Stop();
+            mapPage.SaveNow();
             tray.Dispose();
             gate.Wait(3000); // a quiet check may still be under way
             if (session != null) session.Dispose();

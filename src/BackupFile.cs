@@ -15,14 +15,13 @@ namespace Click
     {
         private const string FirstLine = "Click backup 1";
 
-        public static string Folder
+        /// <summary>The one place the app saves anything.</summary>
+        public static string DataFolder
         {
-            get
-            {
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                    "Click", "Backups");
-            }
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Click"); }
         }
+
+        public static string Folder { get { return Path.Combine(DataFolder, "Backups"); } }
 
         public static string NewPath(MouseImage image, DateTime now)
         {
