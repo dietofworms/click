@@ -25,6 +25,7 @@ namespace Click
         }
 
         public string Description { get { return transport.Description; } }
+        public bool OnCable { get { return transport.OnCable; } }
 
         public void Dispose() { transport.Dispose(); }
 

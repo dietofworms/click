@@ -26,6 +26,7 @@ namespace Click
         private readonly SemaphoreSlim gate = new SemaphoreSlim(1); // one conversation with the mouse at a time
         private int ticks;
         private readonly BatteryState battery = new BatteryState();
+        private readonly BatteryHistory history;
         private readonly Tray tray;
         private bool asleep;
 
@@ -41,6 +42,7 @@ namespace Click
         private readonly ButtonsPage buttonsPage;
         private readonly LightPage lightPage;
         private readonly DpiPage dpiPage;
+        private readonly BatteryPage batteryPage;
         private readonly MacrosPage macrosPage;
         private readonly ButtonMapPage mapPage;
         private readonly BackupsPage backupsPage;
@@ -65,13 +67,15 @@ namespace Click
             buttonsPage = new ButtonsPage(this);
             lightPage = new LightPage(this);
             dpiPage = new DpiPage(this);
+            history = demo ? DemoHistory() : new BatteryHistory(BatteryHistory.FilePath);
+            batteryPage = new BatteryPage(this, history);
             macrosPage = new MacrosPage(this);
             mapPage = new ButtonMapPage(this, demo ? null : ButtonMap.FilePath);
             backupsPage = new BackupsPage(this);
             backupsPage.BackupWanted += BackUpNow;
             backupsPage.RestoreWanted += Restore;
             backupsPage.ReportWanted += CopyReport;
-            pages = new Page[] { buttonsPage, lightPage, dpiPage, macrosPage, mapPage, backupsPage };
+            pages = new Page[] { buttonsPage, lightPage, dpiPage, batteryPage, macrosPage, mapPage, backupsPage };
             tabs = new TabControl();
             tabs.Bounds = Ui.R(9, 10, 842, 498);
             tabs.TabPages.AddRange(pages);
@@ -129,6 +133,17 @@ namespace Click
             Application.AddMessageFilter(this);
             timer.Interval = TickMs;
             timer.Tick += delegate { Tick(); };
+        }
+
+        /// <summary>Twelve made-up days that end at the level the pretend mouse gives.</summary>
+        private static BatteryHistory DemoHistory()
+        {
+            BatteryHistory made = new BatteryHistory(null);
+            DateTime start = DateTime.UtcNow.AddDays(-12);
+            int[] hours = { 0, 9, 31, 58, 80, 104, 129, 153, 154, 155, 156, 200, 236, 270 };
+            int[] levels = { 80, 70, 60, 50, 40, 30, 20, 50, 80, 90, 100, 90, 90, 80 };
+            for (int i = 0; i < hours.Length; i++) made.Add(start.AddHours(hours[i]), levels[i]);
+            return made;
         }
 
         protected override void OnShown(EventArgs e)
@@ -220,7 +235,7 @@ namespace Click
             Image old = batteryText.Image;
             batteryText.Image = picture;
             if (old != null) old.Dispose();
-            dpiPage.ShowBattery(battery);
+            batteryPage.ShowBattery(battery, session != null && session.Link.OnCable, DateTime.UtcNow);
             tray.Show(battery, session != null);
         }
 
@@ -450,6 +465,7 @@ namespace Click
             {
                 battery.Percent = level;
                 battery.ReadAt = DateTime.Now;
+                history.Add(DateTime.UtcNow, level);
             }
             battery.Fresh = awake && (level >= 0 || battery.Fresh);
             if (wasAsleep && awake) Refill(); // also clears a message about it

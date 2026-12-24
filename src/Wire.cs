@@ -25,6 +25,7 @@ namespace Click
     public interface ITransport : IDisposable
     {
         string Description { get; }
+        bool OnCable { get; }
 
         /// <summary>Sends one request. Byte 0 is the report ID.</summary>
         void Send(byte[] frame);

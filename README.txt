@@ -26,7 +26,8 @@ WHAT IT DOES
 Buttons   All 16: keys and shortcuts (up to three keys at once), mouse buttons, media keys, macros,
           DPI, rapid clicks, polling rate, light on and off, or nothing.
 Lighting  The RGB: off, steady, breathing or neon; any colour; brightness; speed.
-Battery   In the window, and by the clock while the app is open, also when minimised.
+Battery   In the window, and by the clock while the app is open, also when minimised. A graph of the
+          last two weeks, and a guess at when to charge.
 DPI       Five levels from 100 to 16000, and the polling rate.
 Map       A name for each thumb button in your game, also with Shift, Ctrl or Alt held, and a cheat
           sheet to print. These are notes for you; the mouse and the game never see them.
@@ -49,6 +50,10 @@ BATTERY
 The mouse reports steps of 10%, and only while it is awake. It sleeps about 20 seconds after it was
 last moved. Then you see the last level and when it was read, until you move the mouse again.
 
+The guess at when to charge looks at how fast the level has dropped, so it starts once the app has
+seen two drops, and it gets better the more the app is open. The history is a small file that a
+spreadsheet can open.
+
 
 CHECK FOR YOURSELF THAT IT STAYS OFF THE NETWORK
 - The source is all here, in src. It uses four parts of Windows' own .NET (see build.cmd) and
@@ -60,22 +65,23 @@ CHECK FOR YOURSELF THAT IT STAYS OFF THE NETWORK
   Everything keeps working.
 
 It doesn't start with Windows, writes nothing to the registry, needs no administrator rights, and
-only opens USB devices with the mouse's own vendor number. The only files it writes are backups and
-your button map, all in Documents\Click.
+only opens USB devices with the mouse's own vendor number. The only files it writes are backups,
+your button map and the battery history, all in Documents\Click.
 
 
 WHAT HAS BEEN TESTED
 On a real Windows PC with a real Impact Elite, over the wireless receiver, by reading only. This was
-version 1.1, before the app was renamed; 1.2 changes nothing but the name:
+version 1.1. The name changed in 1.2; the button map and the battery history came in 1.3:
 - It built with Windows' own compiler, and all 29 automatic tests passed.
 - It read the whole active profile in just under a second: 129 requests, none repeated, no damaged
   answers. The memory was laid out as expected, and the battery read 80%.
 - The twelve thumb buttons typed what the app said they would: 1 to 9, 0, + and -.
 
-Against a simulated mouse only: writing, restoring a backup, and every page of the window. Messages
-the app sends were also compared with recorded traffic from real mice.
+Against a simulated mouse only: writing, restoring a backup, every page of the window, the button map
+and the battery history. Messages the app sends were also compared with recorded traffic from real
+mice.
 
-Not tested yet: writing to a real mouse, and the cable. The things to look at first:
+Not tested yet: writing to a real mouse, the cable, and printing. The things to look at first:
 - Do keys stay held while a side button is held? The published notes disagree.
 - Does a button with only Shift, Ctrl or Alt on it work?
 - Which lights follow the colour setting.
@@ -102,6 +108,7 @@ src\UsbMouse.cs               the Windows calls
 src\MouseImage.cs             where each setting lives in the mouse
 src\ButtonAction.cs, Macro.cs, Dpi.cs, Keys.cs   how settings are stored
 src\MouseSession.cs           the rules that protect the mouse
+src\BatteryHistory.cs         the levels over time and the guess
 src\ButtonMap.cs              the button map and its cheat sheet
 src\BackupFile.cs, Report.cs  backups and the report
 src\MainForm.cs, *Page.cs, Ui.cs   the window, made of Windows' own controls
