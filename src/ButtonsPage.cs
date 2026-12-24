@@ -69,17 +69,13 @@ namespace Click
         private readonly Button undo;
         private readonly Panel keyPanel, listPanel, macroPanel, rapidPanel, notePanel;
 
-        private readonly KeyCapture capture;
-        private readonly CheckBox[] modifierChecks;
-        private readonly ComboBox keyList;
+        private readonly KeyPicker keys;
         private readonly ComboBox choices;
         private readonly Label choicesLabel;
         private readonly ComboBox macroList, repeatList;
         private readonly NumericUpDown repeatCount;
         private readonly NumericUpDown rapidCount, rapidGap;
         private readonly Label note;
-
-        private static readonly Modifiers[] OfferedModifiers = { Modifiers.Ctrl, Modifiers.Shift, Modifiers.Alt, Modifiers.Win };
 
         public ButtonsPage(IEditor editor) : base(editor, "Buttons")
         {
@@ -106,27 +102,9 @@ namespace Click
 
             // Key or shortcut
             keyPanel = AddPanel();
-            Ui.Label(keyPanel, "Press the key or shortcut:", 0, 0, 256, 18);
-            capture = new KeyCapture();
-            capture.Bounds = Ui.R(0, 20, 256, 48);
-            capture.AccessibleName = "Press a key or shortcut";
-            capture.Prompt = "Click here first";
-            capture.FocusedPrompt = "Press it now";
-            capture.KeyMoved += Captured;
-            capture.LostFocus += delegate { held = Modifiers.None; };
-            keyPanel.Controls.Add(capture);
-            Ui.Label(keyPanel, "Or put it together:", 0, 82, 256, 18);
-            modifierChecks = new CheckBox[OfferedModifiers.Length];
-            for (int i = 0; i < OfferedModifiers.Length; i++)
-            {
-                modifierChecks[i] = Ui.Check(keyPanel, OfferedModifiers[i].ToString(), i * 64, 102, 62);
-                modifierChecks[i].CheckedChanged += delegate { if (!Filling) KeyPicked(); };
-            }
-            keyList = Ui.Combo(keyPanel, 0, 132, 256);
-            keyList.AccessibleName = "Key";
-            keyList.Items.Add("(no other key)");
-            foreach (KeyInfo key in KeyTable.Keys) keyList.Items.Add(key);
-            keyList.SelectedIndexChanged += delegate { if (!Filling) KeyPicked(); };
+            keys = new KeyPicker();
+            keys.Picked += TryKey;
+            keyPanel.Controls.Add(keys);
 
             // Mouse button, media key and DPI are each one choice from a list.
             listPanel = AddPanel();
@@ -246,11 +224,7 @@ namespace Click
             switch (action.Kind)
             {
                 case ActionKind.Key:
-                    for (int i = 0; i < OfferedModifiers.Length; i++)
-                        modifierChecks[i].Checked = (action.Modifiers & OfferedModifiers[i]) != 0;
-                    KeyInfo key = KeyTable.ByUsage(action.KeyUsage);
-                    if (key != null) keyList.SelectedItem = key;
-                    else keyList.SelectedIndex = action.KeyUsage == 0 ? 0 : -1;
+                    keys.Put(action.Modifiers, action.KeyUsage);
                     break;
                 case ActionKind.Click:
                     FillChoices("Mouse button:", Array.ConvertAll(ClickOrder,
@@ -353,14 +327,6 @@ namespace Click
             problem.Text = "There are no macros yet. Make one on the Macros page first.";
         }
 
-        private void KeyPicked()
-        {
-            Modifiers modifiers = Modifiers.None;
-            for (int i = 0; i < OfferedModifiers.Length; i++) if (modifierChecks[i].Checked) modifiers |= OfferedModifiers[i];
-            KeyInfo key = keyList.SelectedItem as KeyInfo;
-            TryKey(modifiers, key != null ? key.Usage : 0);
-        }
-
         private void TryKey(Modifiers modifiers, int usage)
         {
             string wrong = ButtonAction.KeyProblem(modifiers, usage);
@@ -369,37 +335,6 @@ namespace Click
             {
                 ShowEdit();
                 problem.Text = wrong;
-            }
-        }
-
-        private Modifiers held;
-        private bool usedWithKey;
-
-        private void Captured(byte kindOfKey, int usage, bool down)
-        {
-            if (kindOfKey == EventKind.Modifier)
-            {
-                // The left and right ones count as the same here.
-                Modifiers one = (Modifiers)(usage > 0x0F ? usage >> 4 : usage);
-                if (down)
-                {
-                    if (held == Modifiers.None) usedWithKey = false;
-                    held |= one;
-                }
-                else
-                {
-                    if (!usedWithKey && held != Modifiers.None)
-                    {
-                        usedWithKey = true;
-                        TryKey(held, 0); // a modifier by itself, such as Shift
-                    }
-                    held &= ~one;
-                }
-            }
-            else if (down)
-            {
-                usedWithKey = true;
-                TryKey(held, usage);
             }
         }
 

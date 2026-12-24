@@ -23,6 +23,16 @@ namespace Click
 
         public static string Folder { get { return Path.Combine(DataFolder, "Backups"); } }
 
+        /// <summary>Saves a text file by writing a new one first, so that a crash halfway can't cost the old one.</summary>
+        public static void Replace(string path, string text)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
+            string next = path + ".new";
+            File.WriteAllText(next, text, Encoding.UTF8);
+            if (File.Exists(path)) File.Replace(next, path, null);
+            else File.Move(next, path);
+        }
+
         public static string NewPath(MouseImage image, DateTime now)
         {
             string name = "profile-" + image.Profile + " " +

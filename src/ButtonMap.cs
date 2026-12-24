@@ -99,15 +99,7 @@ namespace Click
             return File.Exists(path) ? FromText(File.ReadAllText(path, Encoding.UTF8)) : new ButtonMap();
         }
 
-        /// <summary>Writes a new file first, so that a crash halfway can't cost the old one.</summary>
-        public void Save(string path)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
-            string next = path + ".new";
-            File.WriteAllText(next, ToText(), Encoding.UTF8);
-            if (File.Exists(path)) File.Replace(next, path, null);
-            else File.Move(next, path);
-        }
+        public void Save(string path) { BackupFile.Replace(path, ToText()); }
     }
 
     /// <summary>Draws the map on one page, laid out like the buttons on the mouse.</summary>

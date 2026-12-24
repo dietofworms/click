@@ -29,6 +29,8 @@ Lighting  The RGB: off, steady, breathing or neon; any colour; brightness; speed
 Battery   In the window, and by the clock while the app is open, also when minimised. A graph of the
           last two weeks, and a guess at when to charge.
 DPI       Five levels from 100 to 16000, and the polling rate.
+Apps      The thumb buttons can do something else in each program, and stay a game's own in a game.
+          Off until you switch it on. See THUMB BUTTONS BY PROGRAM.
 Map       A name for each thumb button in your game, also with Shift, Ctrl or Alt held, and a cheat
           sheet to print. These are notes for you; the mouse and the game never see them.
 Macros    15 of up to 70 steps, recorded or built by hand.
@@ -39,6 +41,25 @@ Like other classic Windows programs it stays light when Windows is set to dark a
 
 The settings live in the mouse, so they work with the app closed and on other computers. The mouse
 has two profiles; the app works on the one that is active.
+
+
+THUMB BUTTONS BY PROGRAM
+The PC does the switching, because rewriting the mouse for every program would wear out its memory.
+The mouse is changed once: each thumb button gets a key combination of its own, such as Ctrl+Alt+F1.
+
+1. In your game's key settings, press Ctrl+Alt+F1 on your keyboard to see that it takes such a key.
+2. On the Apps page press "Set up the mouse", then "Put them on", then "Write to mouse".
+3. In the game, set the 12 thumb buttons in its own key settings.
+4. Choose what they do in other programs, and tick the box at the top.
+
+While a program marked as a game is in front, Click catches nothing and sends nothing. The game gets
+the keys straight from the mouse. Wow is marked from the start. In other programs Click asks Windows
+for those 12 combinations and sends the key you chose instead. It doesn't watch your keyboard, and it
+only looks at which program is in front, never inside it.
+
+What it costs: outside games the thumb buttons only work while Click is open, a button does its action
+once per press, and in a game only one of Shift, Ctrl and Alt (you choose) can still be held together
+with a thumb button. Windows doesn't let Click send keys to a program that runs as administrator.
 
 
 LIGHTS
@@ -66,22 +87,25 @@ CHECK FOR YOURSELF THAT IT STAYS OFF THE NETWORK
 
 It doesn't start with Windows, writes nothing to the registry, needs no administrator rights, and
 only opens USB devices with the mouse's own vendor number. The only files it writes are backups,
-your button map and the battery history, all in Documents\Click.
+your button map, the Apps settings and the battery history, all in Documents\Click.
 
 
 WHAT HAS BEEN TESTED
 On a real Windows PC with a real Impact Elite, over the wireless receiver, by reading only. This was
-version 1.1. The name changed in 1.2; the button map and the battery history came in 1.3:
+version 1.1. The name changed in 1.2; the button map and the battery history came in 1.3,
+and the Apps page in 1.4:
 - It built with Windows' own compiler, and all 29 automatic tests passed.
 - It read the whole active profile in just under a second: 129 requests, none repeated, no damaged
   answers. The memory was laid out as expected, and the battery read 80%.
 - The twelve thumb buttons typed what the app said they would: 1 to 9, 0, + and -.
 
 Against a simulated mouse only: writing, restoring a backup, every page of the window, the button map
-and the battery history. Messages the app sends were also compared with recorded traffic from real
+the battery history and the Apps page. How Windows treats the key combinations was tried on Wine,
+which copies Windows. Messages the app sends were also compared with recorded traffic from real
 mice.
 
-Not tested yet: writing to a real mouse, the cable, and printing. The things to look at first:
+Not tested yet: writing to a real mouse, the cable, printing, and the Apps
+page on real Windows and in a game. The things to look at first:
 - Do keys stay held while a side button is held? The published notes disagree.
 - Does a button with only Shift, Ctrl or Alt on it work?
 - Which lights follow the colour setting.
@@ -108,6 +132,7 @@ src\UsbMouse.cs               the Windows calls
 src\MouseImage.cs             where each setting lives in the mouse
 src\ButtonAction.cs, Macro.cs, Dpi.cs, Keys.cs   how settings are stored
 src\MouseSession.cs           the rules that protect the mouse
+src\AppProfiles.cs, AppSwitch.cs, WindowsDesktop.cs   the thumb buttons by program
 src\BatteryHistory.cs         the levels over time and the guess
 src\ButtonMap.cs              the button map and its cheat sheet
 src\BackupFile.cs, Report.cs  backups and the report

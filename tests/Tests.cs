@@ -668,5 +668,222 @@ namespace Click
             }
             return null;
         }
+
+        // ---- app profiles ----
+
+        /// <summary>Stands in for Windows: notes what is caught and sent.</summary>
+        private sealed class FakeDesktop : IDesktop
+        {
+            public string Front = "notepad";
+            public Modifiers Held;
+            public int Refuse = -1;
+            public readonly Dictionary<int, string> Catches = new Dictionary<int, string>();
+            public readonly List<string> Sent = new List<string>();
+            public event Action<int> Caught;
+            public event Action FrontChanged;
+
+            public string ProgramInFront() { return Front; }
+            public Modifiers HeldNow() { return Held; }
+            public void LetGo(int number) { Catches.Remove(number); }
+            public void Dispose() { }
+
+            public bool Catch(int number, Modifiers modifiers, int key)
+            {
+                if (number == Refuse) return false;
+                Catches.Add(number, modifiers + " " + key.ToString("x2"));
+                return true;
+            }
+
+            public void Send(List<Stroke> strokes)
+            {
+                Sent.Add(string.Join(", ", strokes.ConvertAll<string>(delegate(Stroke one) { return one.ToString(); }).ToArray()));
+            }
+
+            public void Bring(string program) { Front = program; FrontChanged(); }
+            public void Press(int button) { Caught(button); }
+        }
+
+        private static AppSettings Switching()
+        {
+            AppSettings settings = new AppSettings();
+            settings.On = true;
+            settings.Default.Actions[0] = ButtonAction.ForKey(Modifiers.Ctrl, KeyTable.ByName("C").Usage);
+            settings.Default.Actions[1] = ButtonAction.ForMedia(0xE9);
+            settings.Default.Actions[2] = ButtonAction.ForClick(ClickKind.Back);
+            return settings;
+        }
+
+        private static readonly DateTime Later = DateTime.UtcNow.AddYears(1);
+
+        private static void Test_a_game_in_front_gets_everything_and_nothing_is_sent()
+        {
+            FakeDesktop desktop = new FakeDesktop();
+            using (AppSwitch switcher = new AppSwitch(desktop))
+            {
+                switcher.Use(Switching());
+                Equal(12, desktop.Catches.Count, "caught outside a game");
+                Equal("Ctrl, Alt 70", desktop.Catches[0], "first combination");
+                Equal("Ctrl, Alt 2d", desktop.Catches[3], "Insert instead of F4");
+                desktop.Bring("WOW");
+                Equal(0, desktop.Catches.Count, "caught in a game");
+                desktop.Press(0); // one that was already on its way
+                switcher.Step(Later);
+                Equal(0, desktop.Sent.Count, "sent in a game");
+                desktop.Bring("notepad");
+                Equal(12, desktop.Catches.Count, "caught again afterwards");
+            }
+            Equal(0, desktop.Catches.Count, "caught after closing");
+        }
+
+        private static void Test_a_press_just_before_the_game_comes_to_the_front_is_dropped()
+        {
+            FakeDesktop desktop = new FakeDesktop();
+            using (AppSwitch switcher = new AppSwitch(desktop))
+            {
+                switcher.Use(Switching());
+                desktop.Held = Modifiers.Ctrl | Modifiers.Alt;
+                desktop.Press(0);
+                int before = desktop.Sent.Count;
+                desktop.Front = "Wow"; // and Windows hasn't said so yet
+                switcher.Step(Later);
+                Equal(before, desktop.Sent.Count, "sent");
+                Equal(0, desktop.Catches.Count, "caught");
+                desktop.Front = null;
+                switcher.Look();
+                Equal(0, desktop.Catches.Count, "caught without knowing the program");
+            }
+        }
+
+        private static void Test_an_action_waits_for_the_mouse_to_let_go()
+        {
+            FakeDesktop desktop = new FakeDesktop();
+            using (AppSwitch switcher = new AppSwitch(desktop))
+            {
+                switcher.Use(Switching());
+                desktop.Held = Modifiers.Ctrl | Modifiers.Alt;
+                desktop.Press(0);
+                Equal("e8 down, e8 up", string.Join(" | ", desktop.Sent.ToArray()), "only the empty key at first");
+                switcher.Step(DateTime.UtcNow);
+                Equal(1, desktop.Sent.Count, "still held");
+                desktop.Held = Modifiers.None;
+                switcher.Step(DateTime.UtcNow);
+                Equal("a2 down, 43 down, 43 up, a2 up", desktop.Sent[1], "Ctrl + C");
+                switcher.Step(Later);
+                Equal(2, desktop.Sent.Count, "sent once");
+
+                desktop.Held = Modifiers.Alt;
+                desktop.Press(1);
+                switcher.Step(Later);
+                Equal("a4 up, af down, af up", desktop.Sent[3], "held too long, so let go here");
+                desktop.Held = Modifiers.None;
+                desktop.Press(2);
+                switcher.Step(Later);
+                Equal("m08 down, m08 up", desktop.Sent[5], "mouse button");
+                desktop.Press(11);
+                switcher.Step(Later);
+                Equal(7, desktop.Sent.Count, "a button with nothing on it");
+            }
+        }
+
+        private static void Test_switching_off_and_a_combination_that_is_taken()
+        {
+            FakeDesktop desktop = new FakeDesktop();
+            desktop.Refuse = 4;
+            using (AppSwitch switcher = new AppSwitch(desktop))
+            {
+                AppSettings settings = Switching();
+                switcher.Use(settings);
+                Equal(11, desktop.Catches.Count, "the rest is caught");
+                Equal(4, switcher.Taken[0], "the one that is taken");
+                MouseImage mouse = Ready(new SimulatedMouse()).Current.Clone();
+                settings.PutSignals(mouse);
+                string words = AppsPage.Words(settings, mouse, mouse, switcher, null);
+                True(words.Contains("Ctrl + Alt + F5"), words);
+                settings.On = false;
+                switcher.Use(settings);
+                Equal(0, desktop.Catches.Count, "off");
+            }
+        }
+
+        private static void Test_setting_up_the_mouse_for_app_profiles_and_back()
+        {
+            SimulatedMouse mouse = new SimulatedMouse();
+            MouseSession session = Ready(mouse);
+            byte[] before = (byte[])mouse.Memory.Clone();
+            AppSettings settings = new AppSettings();
+            MouseImage edit = session.Current.Clone();
+            Equal(0, settings.SignalsIn(edit), "at first");
+            settings.PutSignals(edit);
+            Equal(12, settings.SignalsIn(edit), "set up");
+            Equal("Ctrl + Alt + Insert", edit.GetButton(ButtonMap.Slots[3]).Describe(edit), "side 4");
+            Equal("4", settings.Default.Actions[3].Describe(null), "what it did before is kept");
+            True(AppsPage.Words(settings, session.Current, edit, null, null).Contains("Write to mouse"), "the next step");
+            session.Write(edit, false, null);
+            Equal(12, settings.SignalsIn(Session(mouse).ReadSettings(null)), "read back from the mouse");
+            settings.FreeKey = Modifiers.Alt;
+            Equal(0, settings.SignalsIn(edit), "another free key needs another write");
+            settings.PutSignals(edit);
+            Equal("4", settings.Default.Actions[3].Describe(null), "setting up twice doesn't lose it");
+            settings.TakeSignals(edit);
+            session.Write(edit, false, null);
+            for (int i = 0; i < MouseImage.MainSize; i++) Equal(before[i], mouse.Memory[i], "byte " + i.ToString("x4"));
+        }
+
+        private static void Test_app_settings_survive_saving()
+        {
+            string path = Path.Combine(folder, "apps", "apps.txt");
+            AppSettings settings = AppSettings.Load(path);
+            True(!settings.On, "off until switched on");
+            True(settings.For("wow").LeaveAlone, "WoW is left alone from the start");
+            settings.On = true;
+            settings.FreeKey = Modifiers.Ctrl;
+            AppProfile code = new AppProfile(AppSettings.Tidy(" \"C:\\Programs\\Code.EXE\" "));
+            settings.Profiles.Add(code);
+            code.Actions[0] = ButtonAction.ForKey(Modifiers.Ctrl | Modifiers.RightShift, KeyTable.ByName("Num +").Usage);
+            code.Actions[1] = ButtonAction.ForKey(Modifiers.Win, 0);
+            code.Actions[2] = ButtonAction.ForKey(Modifiers.None, KeyTable.ByName("=").Usage);
+            code.Actions[3] = ButtonAction.ForMedia(0xCD);
+            code.Actions[11] = ButtonAction.ForClick(ClickKind.Forward);
+            settings.Save(path);
+            AppSettings back = AppSettings.Load(path);
+            True(back.On, "on");
+            Equal(Modifiers.Ctrl, back.FreeKey, "free key");
+            Equal(3, back.Profiles.Count, "profiles");
+            Equal("Code", back.Find("CODE").Program, "name");
+            for (int i = 0; i < 12; i++)
+                Equal(code.Actions[i].Kind + code.Actions[i].Describe(null), back.Find("code").Actions[i].Kind + back.Find("code").Actions[i].Describe(null), "side " + (i + 1));
+            True(back.For("Wow").LeaveAlone && !back.For("other").LeaveAlone, "left alone");
+
+            // Every key and media key can be written down and read back.
+            for (int i = 0; i < KeyTable.Keys.Count; i++)
+            {
+                settings.Default.Actions[0] = ButtonAction.ForKey(Modifiers.Shift, KeyTable.Keys[i].Usage);
+                Equal(KeyTable.Keys[i].Usage, AppSettings.FromText(settings.ToText()).Default.Actions[0].KeyUsage, KeyTable.Keys[i].Name);
+            }
+            foreach (MediaInfo media in KeyTable.Media)
+            {
+                settings.Default.Actions[0] = ButtonAction.ForMedia(media.Usage);
+                Equal(media.Usage, AppSettings.FromText(settings.ToText()).Default.Actions[0].MediaUsage, media.Name);
+                True(Strokes.MediaKey(media.Usage) != Strokes.Unused, media.Name + " has a Windows key");
+            }
+
+            AppSettings odd = AppSettings.FromText("Click apps 1\non = yes\n[everywhere else]\nleave alone = yes\nside 1 = key Ctrl + Alt + F1\n" +
+                "side 2 = key Nonsense\nside 13 = key A\nside 3 = mouse 8\nside 4 = key\nside 5 = key A\n");
+            True(!odd.Default.LeaveAlone, "everywhere else can't be left alone");
+            Equal(ActionKind.Nothing, odd.Default.Actions[0].Kind, "its own combination would go round in circles");
+            Equal(ActionKind.Nothing, odd.Default.Actions[1].Kind, "nonsense");
+            Equal(ActionKind.Key, odd.Default.Actions[4].Kind, "the good line");
+            Throws<InvalidDataException>(delegate { AppSettings.FromText("shopping list"); }, "another file");
+        }
+
+        private static void Test_what_is_sent_for_keys_with_a_twin()
+        {
+            Equal(true, Strokes.For(ButtonAction.ForKey(Modifiers.None, KeyTable.ByName("Num Enter").Usage), Modifiers.None)[0].Extended, "Num Enter");
+            Equal(false, Strokes.For(ButtonAction.ForKey(Modifiers.None, KeyTable.ByName("Enter").Usage), Modifiers.None)[0].Extended, "Enter");
+            Equal(true, Strokes.For(ButtonAction.ForKey(Modifiers.None, KeyTable.ByName("Left").Usage), Modifiers.None)[0].Extended, "Left");
+            Equal(false, Strokes.For(ButtonAction.ForKey(Modifiers.None, KeyTable.ByName("Num 4").Usage), Modifiers.None)[0].Extended, "Num 4");
+            int size = System.Runtime.InteropServices.Marshal.SizeOf(typeof(WindowsDesktop.Input));
+            Equal(IntPtr.Size == 8 ? 40 : 28, size, "size of what SendInput takes");
+        }
     }
 }
