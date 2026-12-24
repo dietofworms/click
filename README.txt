@@ -16,7 +16,8 @@ To save what the app sees without opening the window, which only reads:  Click.e
 THE FIRST TIME
 Opening the app only reads the mouse. Check that the Buttons page matches what your buttons do.
 Nothing is written until you press "Write to mouse" and confirm the list of changes, and a full
-backup is saved before that. Try one harmless change first, such as the light colour.
+backup is saved before that. Try one harmless change first, such as the light colour. The only thing
+Click ever changes by itself is the light, and only if you switch on the battery colours.
 
 If the mouse's memory isn't laid out the way this app expects, it refuses to write at all. In that
 case use "Copy report" on the Backups page.
@@ -41,6 +42,17 @@ Like other classic Windows programs it stays light when Windows is set to dark a
 
 The settings live in the mouse, so they work with the app closed and on other computers. The mouse
 has two profiles; the app works on the one that is active.
+
+
+BATTERY COLOURS
+Tick the box on the Battery page and the lights turn orange at 30% and red at 20%. Your own colour
+comes back once the battery is at 50% or more, or when you clear the box. Off until you tick it.
+
+Each of these is a small change in the mouse's memory, which nobody says how often it can take. So
+there is one per colour, none for a wobble of the battery, and at most 6 a day. A full backup is
+saved when you tick the box, and your own colour is on disk before the first change. Click has to be
+open for the lights to change: close it while they are orange and they stay orange until it next runs.
+Changes of yours that still wait come first, and lights that you switched off stay off.
 
 
 THUMB BUTTONS BY PROGRAM
@@ -87,7 +99,8 @@ CHECK FOR YOURSELF THAT IT STAYS OFF THE NETWORK
 
 It doesn't start with Windows, writes nothing to the registry, needs no administrator rights, and
 only opens USB devices with the mouse's own vendor number. The only files it writes are backups,
-your button map, the Apps settings and the battery history, all in Documents\Click.
+your button map, the settings of the Apps page and the battery colours, and the battery history, all in
+Documents\Click.
 
 
 WHAT HAS BEEN TESTED
@@ -105,12 +118,13 @@ Version 1.4 on the same PC and mouse, also over the wireless receiver:
   and after differ only in that colour. All the lights turned blue, the thumb buttons too.
 
 Against a simulated mouse only: writing anything but the lights, restoring a backup, the button map,
-the battery history and the Apps page. How Windows treats the key combinations was tried on Wine,
-which copies Windows. Messages the app sends were also compared with recorded traffic from real
-mice.
+the battery history, the Apps page, and the battery colours, which came in 1.5. How Windows treats the
+key combinations was tried on Wine, which copies Windows. Messages the app sends were also compared
+with recorded traffic from real mice.
 
 Not tested yet: writing buttons, DPI, polling rate or macros to a real mouse, restoring a backup to
-one, the cable, printing, and the Apps page in use on real Windows and in a game. The things to look at first:
+one, the cable, printing, and the Apps page in use on real Windows and in a game.
+The things to look at first:
 - Do keys stay held while a side button is held? The published notes disagree.
 - Does a button with only Shift, Ctrl or Alt on it work?
 - What the byte after the polling rate means. Notes disagree on whether it is the active DPI level or
@@ -137,6 +151,7 @@ src\MouseImage.cs             where each setting lives in the mouse
 src\ButtonAction.cs, Macro.cs, Dpi.cs, Keys.cs   how settings are stored
 src\MouseSession.cs           the rules that protect the mouse
 src\AppProfiles.cs, AppSwitch.cs, WindowsDesktop.cs   the thumb buttons by program
+src\BatteryLights.cs          the battery colours
 src\BatteryHistory.cs         the levels over time and the guess
 src\ButtonMap.cs              the button map and its cheat sheet
 src\BackupFile.cs, Report.cs  backups and the report

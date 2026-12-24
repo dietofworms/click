@@ -164,6 +164,32 @@ namespace Click
             return changes.Count;
         }
 
+        /// <summary>
+        /// Writes the light's colour and mode and nothing else, for the changes that the app makes
+        /// by itself. It takes an earlier full backup of this profile, so that it doesn't have to
+        /// read the whole memory in the middle of a game.
+        /// </summary>
+        public void WriteLight(LightPlan plan, string backupPath)
+        {
+            string refusal = Refusal(Current ?? new MouseImage());
+            if (refusal != null) throw new MouseException(refusal);
+            if (backupPath == null || BackupFile.Load(backupPath).Profile != Current.Profile)
+                throw new MouseException("There is no backup of this profile yet, so nothing was written.");
+            if (!Link.IsOnline()) throw new MouseAsleepException();
+            RequireSame(Link.Read(0, MouseImage.MainSize), Current);
+
+            MouseImage target = Current.Clone();
+            target.LightColour = plan.Colour;
+            target.Light = plan.Mode;
+            foreach (Region region in Differences(Current, target, false))
+            {
+                if (region.Address != MouseImage.ColourAt && region.Address != MouseImage.ModeAt) continue;
+                byte[] data = target.Get(region.Address, region.Length);
+                Link.WriteVerified(region.Address, data);
+                Current.Put(region.Address, data);
+            }
+        }
+
         /// <summary>Stops everything when the settings page is not what it was.</summary>
         private static void RequireSame(byte[] now, MouseImage before)
         {
