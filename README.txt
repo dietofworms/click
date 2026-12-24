@@ -28,6 +28,8 @@ Buttons   All 16: keys and shortcuts (up to three keys at once), mouse buttons, 
 Lighting  The RGB: off, steady, breathing or neon; any colour; brightness; speed.
 Battery   In the window, and by the clock while the app is open, also when minimised.
 DPI       Five levels from 100 to 16000, and the polling rate.
+Map       A name for each thumb button in your game, also with Shift, Ctrl or Alt held, and a cheat
+          sheet to print. These are notes for you; the mouse and the game never see them.
 Macros    15 of up to 70 steps, recorded or built by hand.
 Backups   Save and restore everything in the active profile.
 
@@ -58,7 +60,8 @@ CHECK FOR YOURSELF THAT IT STAYS OFF THE NETWORK
   Everything keeps working.
 
 It doesn't start with Windows, writes nothing to the registry, needs no administrator rights, and
-only opens USB devices with the mouse's own vendor number. The only files it writes are backups.
+only opens USB devices with the mouse's own vendor number. The only files it writes are backups and
+your button map, all in Documents\Click.
 
 
 WHAT HAS BEEN TESTED
@@ -99,6 +102,7 @@ src\UsbMouse.cs               the Windows calls
 src\MouseImage.cs             where each setting lives in the mouse
 src\ButtonAction.cs, Macro.cs, Dpi.cs, Keys.cs   how settings are stored
 src\MouseSession.cs           the rules that protect the mouse
+src\ButtonMap.cs              the button map and its cheat sheet
 src\BackupFile.cs, Report.cs  backups and the report
 src\MainForm.cs, *Page.cs, Ui.cs   the window, made of Windows' own controls
 tests\Tests.cs                the tests (run test.cmd)

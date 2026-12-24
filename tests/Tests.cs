@@ -495,5 +495,62 @@ namespace Click
             File.WriteAllText(path, "shopping list");
             Throws<MouseException>(delegate { BackupFile.Load(path); }, "another file");
         }
+
+        private static void Test_a_button_map_survives_saving()
+        {
+            string path = Path.Combine(folder, "maps", "map.txt");
+            True(ButtonMap.Load(path).IsEmpty, "no file yet");
+            ButtonMap map = new ButtonMap();
+            map.Title = " Sha\u00e1man = main\r\n";
+            map[0, 0] = "Stormstrike";
+            map[1, 0] = "Earth = Shock\nx";
+            map[3, 11] = new string('y', 60);
+            map.Save(path);
+            map[0, 5] = "Second save";
+            map.Save(path);
+            ButtonMap back = ButtonMap.Load(path);
+            Equal("Sha\u00e1man = main", back.Title, "title");
+            Equal("Stormstrike", back[0, 0], "alone");
+            Equal("Earth = Shock x", back[1, 0], "with Shift");
+            Equal(ButtonMap.MaxLength, back[3, 11].Length, "a long name is cut");
+            Equal("Second save", back[0, 5], "second save");
+            Equal("", back[2, 3], "an empty one");
+            True(back.Uses(3) && !back.Uses(2), "which held keys are used");
+            Equal(1, Directory.GetFiles(Path.GetDirectoryName(path)).Length, "files left behind");
+            Throws<InvalidDataException>(delegate { ButtonMap.FromText("shopping list"); }, "another file");
+        }
+
+        private static void Test_the_map_follows_the_order_of_the_side_buttons()
+        {
+            for (int i = 0; i < ButtonMap.ButtonCount; i++)
+                foreach (ButtonInfo button in MouseImage.Buttons)
+                    if (button.Slot == ButtonMap.Slots[i]) Equal("Side " + (i + 1), button.Name, "slot " + button.Slot);
+        }
+
+        private static void Test_the_cheat_sheet_stays_inside_its_page()
+        {
+            ButtonMap map = new ButtonMap();
+            string[] keys = new string[ButtonMap.ButtonCount];
+            for (int button = 0; button < ButtonMap.ButtonCount; button++)
+            {
+                keys[button] = "Ctrl + Shift + Page Down";
+                for (int held = 0; held < ButtonMap.Held.Length; held++) map[held, button] = new string('W', ButtonMap.MaxLength);
+            }
+            using (System.Drawing.Bitmap page = new System.Drawing.Bitmap(1100, 850))
+            using (System.Drawing.Graphics graphics = System.Drawing.Graphics.FromImage(page))
+            {
+                graphics.Clear(System.Drawing.Color.White);
+                CheatSheet.Draw(graphics, new System.Drawing.RectangleF(50, 50, 1000, 750), map, keys);
+                int inside = 0;
+                for (int x = 0; x < page.Width; x++)
+                    for (int y = 0; y < page.Height; y++)
+                    {
+                        if (page.GetPixel(x, y).GetBrightness() > 0.9F) continue;
+                        True(x >= 48 && x <= 1052 && y >= 48 && y <= 802, "ink outside the page at " + x + ", " + y);
+                        inside++;
+                    }
+                True(inside > 10000, "the page is nearly empty");
+            }
+        }
     }
 }

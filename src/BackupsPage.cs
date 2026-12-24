@@ -39,7 +39,7 @@ namespace Click
             Ui.Button(check, "Copy report", 14, 114, 110, 28, delegate { if (ReportWanted != null) ReportWanted(); });
 
             GroupBox does = Ui.Group(this, "What this app does on your PC", 542, 172, 280, 282);
-            Ui.Label(does, "It opens the mouse and saves backups in Documents\\Click.", 14, 24, 254, 40);
+            Ui.Label(does, "It opens the mouse, and saves backups and your button map in Documents\\Click.", 14, 24, 254, 40);
             Ui.Label(does, "It has no network code, doesn't start with Windows, and closing the window ends it completely.", 14, 72, 254, 58);
             Ui.Label(does, "README.txt says how to check that yourself.", 14, 138, 254, 40);
         }
